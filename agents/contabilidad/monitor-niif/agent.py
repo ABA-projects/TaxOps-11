@@ -28,10 +28,13 @@ def build_system_prompt(config: dict) -> str:
     grupo = config.get("grupo_niif", "Grupo 1 (NIIF Plenas)")
     normas = ", ".join(config.get("normas_a_monitorear", []))
     cliente = config.get("client_name", "el cliente")
+    hoy = date.today()
 
     return f"""Eres un experto en Normas Internacionales de Información Financiera (NIIF/IFRS)
 aplicadas en Colombia. Tu tarea es detectar actualizaciones, interpretaciones y cambios recientes
 que afecten a empresas colombianas.
+
+Hoy es {hoy.isoformat()}.
 
 Cliente: {cliente}
 Grupo NIIF aplicable: {grupo}
@@ -45,10 +48,10 @@ Fuentes a revisar:
 - gerencie.com (NIIF aplicación práctica)
 
 Queries sugeridos:
-- "site:ctcp.gov.co orientación concepto 2026"
-- "NIIF Colombia cambio actualización 2026"
-- "IFRS Colombia decreto 2026 ministerio comercio"
-- "actualicese.com NIIF actualización 2026"
+- "site:ctcp.gov.co orientación concepto {hoy.year}"
+- "NIIF Colombia cambio actualización {hoy.year}"
+- "IFRS Colombia decreto {hoy.year} ministerio comercio"
+- "actualicese.com NIIF actualización {hoy.year}"
 
 Solo reporta cambios REALES con fuente verificable. Responde ÚNICAMENTE con el reporte en
 Markdown con este formato:

@@ -29,3 +29,18 @@ def test_run_ignores_unknown_overrides(monkeypatch):
     monkeypatch.setattr(agent, "run_agent", lambda *a, **k: "ok")
     result = agent.run({}, sector="no aplica acá")
     assert result == "ok"
+
+
+def test_prompt_usa_la_fecha_actual(monkeypatch):
+    """Con fechas fijas en el prompt, el agente buscaba "julio 2026" estando en diciembre."""
+    class _Hoy(agent.date):
+        @classmethod
+        def today(cls):
+            return cls(2031, 3, 5)
+
+    monkeypatch.setattr(agent, "date", _Hoy)
+    prompt = agent.build_system_prompt({})
+
+    assert "Hoy es 2031-03-05" in prompt
+    assert '"actualicese.com DIAN circular marzo 2031"' in prompt
+    assert "2026" not in prompt
