@@ -8,8 +8,11 @@ Cubre el fallo real de producción del 2026-09-03: Groq devolvió 413 "Request t
 (8097 tokens contra un tope de 8000 TPM) porque run_agent() acumulaba cada resultado de búsqueda
 en el historial sin podarlo nunca.
 """
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 _ROOT = Path(__file__).parent.parent
 if str(_ROOT / "agents") not in sys.path:
@@ -182,3 +185,34 @@ def test_publish_novedades_rechaza_el_texto_de_fallback():
     import pytest
     with pytest.raises(ValueError, match="fallback"):
         mod.publish(core.SIN_REPORTE)
+
+
+# --- presupuesto de tamaño (cron del 2026-12-07: 413 en la iteración 12, 8677 vs 8000 TPM) ----
+
+def _historial_pesado(n: int) -> list[dict]:
+    """Como el real: cada vuelta suma un mensaje del asistente (con razonamiento) y 5 snippets."""
+    msgs = [{"role": "system", "content": "s" * 2500}, {"role": "user", "content": "usr"}]
+    resultados = json.dumps(
+        [{"title": "t" * 80, "url": "u" * 100, "snippet": "x" * 250}] * 5
+    )
+    for i in range(n):
+        msgs.append({"role": "assistant", "reasoning": "r" * 1200, "tool_calls": [{"id": f"c{i}"}]})
+        msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": resultados})
+    return msgs
+
+
+@pytest.mark.parametrize("vueltas", [6, 12, 14])
+def test_podar_respeta_el_presupuesto_de_tamano(vueltas):
+    podado = _podar_historial(_historial_pesado(vueltas))
+
+    assert len(json.dumps(podado, ensure_ascii=False)) <= core._MAX_CONTEXT_CHARS
+    tools = [m for m in podado if m.get("role") == "tool"]
+    assert len(tools) == vueltas, "cada tool_call conserva su respuesta"
+    assert tools[-1]["content"].startswith("[{"), "el resultado más reciente no se pierde"
+
+
+def test_podar_no_muta_el_historial_original():
+    msgs = _historial_pesado(12)
+    antes = json.dumps(msgs)
+    _podar_historial(msgs)
+    assert json.dumps(msgs) == antes

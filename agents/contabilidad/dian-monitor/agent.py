@@ -23,13 +23,22 @@ from _shared.agent_core import load_config, load_env, run_agent, write_report  #
 
 load_env(AGENT_DIR)
 
+_MESES = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)
+
 
 def build_system_prompt(config: dict) -> str:
     keywords = ", ".join(config.get("keywords", []))
     client = config.get("client_name", "el cliente")
+    hoy = date.today()
+    mes = _MESES[hoy.month - 1]
     return f"""Eres un experto tributarista colombiano. Tu tarea es monitorear las fuentes oficiales
 y especializadas en tributación colombiana para detectar cambios recientes (últimos 7 días) que
 impacten a PYMEs.
+
+Hoy es {hoy.isoformat()}.
 
 Cliente: {client}
 Temas prioritarios: {keywords}
@@ -42,9 +51,9 @@ Fuentes a revisar:
 - portafolio.co (sección impuestos)
 
 Usa web_search con queries específicos como:
-- "site:dian.gov.co resolución 2026"
-- "DIAN Colombia cambio IVA retención renta 2026"
-- "actualicese.com DIAN circular julio 2026"
+- "site:dian.gov.co resolución {hoy.year}"
+- "DIAN Colombia cambio IVA retención renta {hoy.year}"
+- "actualicese.com DIAN circular {mes} {hoy.year}"
 
 Solo reporta cambios REALES encontrados — nunca inventes. Si no hay novedades relevantes esta
 semana, indícalo claramente. Responde ÚNICAMENTE con el reporte final en Markdown, sin texto
