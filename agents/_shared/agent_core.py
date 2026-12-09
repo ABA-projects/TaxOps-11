@@ -159,26 +159,33 @@ def remember_dead_end(agent_dir: Path, query: str) -> None:
 # env var recupera contexto (y calidad del reporte) sin tocar código.
 _MAX_SNIPPET_CHARS = int(os.environ.get("AGENTS_MAX_SNIPPET_CHARS", "250"))
 _MAX_TOOL_RESULTS_EN_CONTEXTO = int(os.environ.get("AGENTS_MAX_TOOL_RESULTS", "6"))
+# Contar resultados no basta: los mensajes del asistente también se acumulan en cada iteración
+# (el cron del 2026-12-07 volvió a dar 413 en la iteración 12: 8677 tokens vs 8000). Este es el
+# tope real, en caracteres; ~16000 deja margen bajo los 8000 tokens.
+_MAX_CONTEXT_CHARS = int(os.environ.get("AGENTS_MAX_CONTEXT_CHARS", "16000"))
+_OMITIDO = "[resultado antiguo omitido para no exceder el límite de tokens]"
 
 
 def _podar_historial(messages: list[dict]) -> list[dict]:
-    """Deja el system+user intactos y conserva solo los últimos N resultados de búsqueda.
+    """Recorta el historial que se envía al modelo, sin modificar el original.
 
-    Los mensajes de rol "tool" son los que pesan (JSON con varios snippets cada uno). Los más
-    viejos se reemplazan por un marcador corto en vez de borrarse, porque cada tool_call del
-    asistente necesita su respuesta correspondiente: si se elimina, la API rechaza el historial
-    por inconsistente.
+    Quita el razonamiento de turnos previos, conserva solo los últimos N resultados de búsqueda y,
+    si aún supera _MAX_CONTEXT_CHARS, sigue omitiendo del más viejo al más nuevo (el último nunca).
+
+    Los resultados se reemplazan por un marcador corto en vez de borrarse, porque cada tool_call
+    del asistente necesita su respuesta correspondiente: si se elimina, la API rechaza el
+    historial por inconsistente.
     """
-    indices_tool = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
-    if len(indices_tool) <= _MAX_TOOL_RESULTS_EN_CONTEXTO:
-        return messages
+    podado = [{k: v for k, v in m.items() if k != "reasoning"} for m in messages]
+    indices_tool = [i for i, m in enumerate(podado) if m.get("role") == "tool"]
+    sobrantes = len(indices_tool) - _MAX_TOOL_RESULTS_EN_CONTEXTO
 
-    a_podar = set(indices_tool[:-_MAX_TOOL_RESULTS_EN_CONTEXTO])
-    return [
-        {**m, "content": '[resultado antiguo omitido para no exceder el límite de tokens]'}
-        if i in a_podar else m
-        for i, m in enumerate(messages)
-    ]
+    for n, i in enumerate(indices_tool[:-1]):
+        if n >= sobrantes and len(json.dumps(podado, ensure_ascii=False)) <= _MAX_CONTEXT_CHARS:
+            break
+        podado[i]["content"] = _OMITIDO
+
+    return podado
 
 
 def web_search(query: str, agent_dir: Path, max_results: int = 5, retries: int = 2, backoff: float = 2.0) -> list[dict]:
@@ -304,7 +311,7 @@ def run_agent(
                 print(f"  -> web_search({query!r})", file=sys.stderr)
             results = web_search(query, agent_dir)
             messages.append(
-                {"role": "tool", "tool_call_id": call.id, "content": json.dumps(results)}
+                {"role": "tool", "tool_call_id": call.id, "content": json.dumps(results, ensure_ascii=False)}
             )
 
     return SIN_REPORTE
